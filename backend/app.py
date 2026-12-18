@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import smtplib
+import ssl
 import threading
 import time
 import uuid
@@ -29,17 +30,52 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_UPLOADS = {"png", "jpg", "jpeg", "webp", "gif", "pdf"}
 
 app = Flask(__name__)
-database_url = URL.create(
-    drivername="mysql+pymysql",
-    username=os.getenv("DB_USER"),
-    password=os.getenv("DB_PASSWORD"),
-    host=os.getenv("DB_HOST"),
-    port=int(os.getenv("DB_PORT", "3306")),
-    database=os.getenv("DB_NAME"),
-)
 
-app.config["SQLALCHEMY_DATABASE_URI"] = database_url  # sqlite = quick local fallback
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+# ---------------------------------------------------------------------
+# Database configuration
+# Supports MySQL/TiDB using separate DB_* environment variables.
+# For local development without DB_* values, falls back to SQLite.
+# ---------------------------------------------------------------------
+DB_HOST = os.getenv("DB_HOST")
+DB_PORT = int(os.getenv("DB_PORT", "4000"))
+DB_USER = os.getenv("DB_USER")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_NAME = os.getenv("DB_NAME")
+DB_SSL = os.getenv("DB_SSL", "true").lower() == "true"
+
+if DB_HOST and DB_USER and DB_NAME:
+    database_url = URL.create(
+        drivername="mysql+pymysql",
+        username=DB_USER,
+        password=DB_PASSWORD,
+        host=DB_HOST,
+        port=DB_PORT,
+        database=DB_NAME,
+    )
+
+    engine_options = {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+    }
+
+    if DB_SSL:
+        # Use the operating system's trusted CA certificates unless
+        # a specific CA certificate path is supplied in CA_PATH.
+        ca_path = os.getenv("CA_PATH")
+        ssl_context = ssl.create_default_context(cafile=ca_path or None)
+        engine_options["connect_args"] = {"ssl": ssl_context}
+
+    app.config["SQLALCHEMY_DATABASE_URI"] = database_url
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
+else:
+    # Local fallback. Set DB_HOST, DB_USER and DB_NAME to use MySQL.
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + str(BASE_DIR / "portfolio.db")
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+
+app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+)
 app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024  # uploads up to 6 MB
 
 origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
