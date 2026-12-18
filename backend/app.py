@@ -19,6 +19,7 @@ from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.utils import secure_filename
+from sqlalchemy.engine import URL
 
 load_dotenv()
 
@@ -28,7 +29,16 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_UPLOADS = {"png", "jpg", "jpeg", "webp", "gif", "pdf"}
 
 app = Flask(__name__)
-app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", "sqlite:///portfolio.db")  # sqlite = quick local fallback
+database_url = URL.create(
+    drivername="mysql+pymysql",
+    username=os.getenv("DB_USER"),
+    password=os.getenv("DB_PASSWORD"),
+    host=os.getenv("DB_HOST"),
+    port=int(os.getenv("DB_PORT", "3306")),
+    database=os.getenv("DB_NAME"),
+)
+
+app.config["SQLALCHEMY_DATABASE_URI"] = database_url  # sqlite = quick local fallback
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
 app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024  # uploads up to 6 MB
 
